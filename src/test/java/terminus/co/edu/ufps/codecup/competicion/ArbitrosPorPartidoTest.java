@@ -106,6 +106,7 @@ class ArbitrosPorPartidoTest extends AuthTestSupport {
         var arbitro = cuentaConRoles(Rol.JUGADOR);
         hacerArbitro(arbitro, m.torneo().getId(), true);
 
+        alinear(arbitro, m, m.jugadorLocal()).andExpect(status().isOk());
         evento(arbitro, m, m.jugadorLocal(), "AMARILLA").andExpect(status().isOk());
         evento(arbitro, otro, otro.jugadorLocal(), "AMARILLA")
                 .andExpect(status().isForbidden())
@@ -261,6 +262,7 @@ class ArbitrosPorPartidoTest extends AuthTestSupport {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.todosLosPartidos").value(true))
                 .andExpect(jsonPath("$.rol").value("ARBITRO"));
+        alinear(invitado, m, m.jugadorLocal()).andExpect(status().isOk());
         evento(invitado, m, m.jugadorLocal(), "GOL").andExpect(status().isOk());
 
         mvc.perform(get("/api/supercopa/admin/torneos/{id}/roles", m.torneo().getId()).header("Authorization", admin.bearer()))

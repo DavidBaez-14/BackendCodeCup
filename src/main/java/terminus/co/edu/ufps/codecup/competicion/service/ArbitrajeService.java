@@ -102,13 +102,19 @@ public class ArbitrajeService {
         UUID torneoId = p.getTorneo().getId();
         Map<UUID, PartidoJugador> alineacion = partidoJugadorRepo.findByPartidoId(partidoId).stream()
                 .collect(Collectors.toMap(PartidoJugador::getPersonaId, Function.identity(), (a, b) -> a));
+        Set<UUID> expulsados = eventoRepo.findByPartidoIdOrderByOrdenAsc(partidoId).stream()
+                .filter(e -> e.getPersonaId() != null && TipoEvento.EXPULSAN.contains(e.getTipoEvento()))
+                .map(e -> e.getPersonaId())
+                .collect(Collectors.toSet());
         return PlanillaDTO.builder()
                 .partido(toDTO(p, partidoArbitroRepo.existsByPartidoIdAndCuentaId(partidoId, cuentaId)))
                 .tiposEvento(Arrays.stream(TipoEvento.values()).map(Enum::name).toList())
-                .local(equipo(p.getEquipoLocalTorneo(), torneoId, alineacion))
-                .visitante(equipo(p.getEquipoVisitanteTorneo(), torneoId, alineacion))
+                .local(equipo(p.getEquipoLocalTorneo(), torneoId, alineacion, expulsados))
+                .visitante(equipo(p.getEquipoVisitanteTorneo(), torneoId, alineacion, expulsados))
                 .eventos(partidoAdminService.listarEventos(partidoId))
                 .editable(!CERRADOS.contains(p.getEstado()) && p.getEstado() != EstadoPartido.DESCANSO)
+                .puedeReabrir(p.getEstado() == EstadoPartido.FINALIZADO
+                        && rolRepo.existsByTorneoIdAndCuentaIdAndRol(torneoId, cuentaId, RolTorneo.ADMIN))
                 .build();
     }
 
@@ -217,7 +223,8 @@ public class ArbitrajeService {
         return (int) eventoRepo.countByPartidoIdAndEquipoTorneoIdAndTipoEvento(p.getId(), et.getId(), TipoEvento.GOL);
     }
 
-    private PlanillaDTO.Equipo equipo(EquipoTorneo et, UUID torneoId, Map<UUID, PartidoJugador> alineacion) {
+    private PlanillaDTO.Equipo equipo(EquipoTorneo et, UUID torneoId, Map<UUID, PartidoJugador> alineacion,
+                                      Set<UUID> expulsados) {
         if (et == null) return null;
         List<JugadorEquipo> plantel = new ArrayList<>(jugadorEquipoRepo.findByEquipoTorneoIdOrderByFechaInicioAsc(et.getId()));
         Set<UUID> activos = new HashSet<>();
@@ -244,6 +251,7 @@ public class ArbitrajeService {
                             .goles(pj != null && pj.getGoles() != null ? pj.getGoles() : 0)
                             .apto(elegibilidad.apto())
                             .motivos(elegibilidad.motivos())
+                            .expulsado(expulsados.contains(je.getPersonaId()))
                             .build();
                 })
                 .toList();

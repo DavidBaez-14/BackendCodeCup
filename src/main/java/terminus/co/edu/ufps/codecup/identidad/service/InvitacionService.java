@@ -16,6 +16,7 @@ import terminus.co.edu.ufps.codecup.identidad.api.InvitacionConAmbitoAceptada;
 import terminus.co.edu.ufps.codecup.identidad.dto.InvitacionDTO;
 import terminus.co.edu.ufps.codecup.identidad.dto.InvitacionRequestDTO;
 import terminus.co.edu.ufps.codecup.identidad.dto.InvitacionVistaDTO;
+import terminus.co.edu.ufps.codecup.identidad.dto.MiInvitacionDTO;
 import terminus.co.edu.ufps.codecup.identidad.model.AmbitoInvitacion;
 import terminus.co.edu.ufps.codecup.identidad.model.Cuenta;
 import terminus.co.edu.ufps.codecup.identidad.model.EstadoInvitacion;
@@ -154,6 +155,33 @@ public class InvitacionService {
                 .paraCorreo(enmascarar(inv.getCorreo()))
                 .createdAt(inv.getCreatedAt())
                 .build();
+    }
+
+    /**
+     * Spec 0030: las invitaciones pendientes dirigidas al correo de quien llama, las más nuevas
+     * primero. Traen el token porque son suyas: con él las acepta sin que nadie le pase el enlace.
+     */
+    @Transactional(readOnly = true)
+    public List<MiInvitacionDTO> pendientesPara(String correoDelToken) {
+        String correo = Documentos.normalizarCorreo(correoDelToken);
+        if (correo == null) return List.of();
+        return invitacionRepository.findByCorreoAndEstadoOrderByCreatedAtDesc(correo, EstadoInvitacion.PENDIENTE)
+                .stream()
+                .map(inv -> {
+                    var creador = inv.getCreadaPor();
+                    return MiInvitacionDTO.builder()
+                            .token(inv.getToken())
+                            .rol(inv.getRol().name())
+                            .ambito(inv.getAmbito() != null ? inv.getAmbito().name() : null)
+                            .ambitoId(inv.getAmbitoId())
+                            .ambitoDescripcion(inv.getAmbitoDescripcion())
+                            .invitadoPor(creador == null ? null
+                                    : creador.getPersona() != null ? creador.getPersona().nombreCompleto()
+                                    : creador.getCorreo())
+                            .createdAt(inv.getCreatedAt())
+                            .build();
+                })
+                .toList();
     }
 
     /** Aplica todas las invitaciones pendientes del correo de la cuenta (al registrarse). */

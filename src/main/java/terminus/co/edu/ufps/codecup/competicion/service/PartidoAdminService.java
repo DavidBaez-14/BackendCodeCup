@@ -4,6 +4,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import terminus.co.edu.ufps.codecup.shared.error.ApiException;
 import terminus.co.edu.ufps.codecup.shared.error.ResourceNotFoundException;
 import terminus.co.edu.ufps.codecup.identidad.api.PersonaResumen;
 import terminus.co.edu.ufps.codecup.identidad.api.DirectorioPersonas;
@@ -75,6 +76,20 @@ public class PartidoAdminService {
         boolean esVisitante = partido.getEquipoVisitanteTorneo().getId().equals(equipoTorneo.getId());
         if (!esLocal && !esVisitante) {
             throw new RuntimeException("El equipo no participa en este partido.");
+        }
+
+        // Spec 0030: solo se le anota a quien está alineado con ese equipo y sigue en la cancha.
+        boolean alineado = partidoJugadorRepo.findByPartidoIdAndPersonaId(partidoId, personaId)
+                .map(pj -> Boolean.TRUE.equals(pj.getJugo())
+                        && pj.getEquipoTorneo().getId().equals(equipoTorneo.getId()))
+                .orElse(false);
+        if (!alineado) {
+            throw ApiException.conflict("JUGADOR_NO_ALINEADO",
+                    "Ese jugador no está en la alineación de su equipo. Alinéalo antes de anotarle algo.");
+        }
+        if (eventoRepo.existsByPartidoIdAndPersonaIdAndTipoEventoIn(partidoId, personaId, TipoEvento.EXPULSAN)) {
+            throw ApiException.conflict("JUGADOR_EXPULSADO",
+                    "Ese jugador ya fue expulsado de este partido: no se le puede anotar nada más.");
         }
 
         Integer max = eventoRepo.findMaxOrdenByPartidoId(partidoId);
@@ -185,7 +200,8 @@ public class PartidoAdminService {
         }
 
         // Decrementar suspensiones de ambos equipos si el partido finalizo normalmente
-        if (partido.getEstado() == EstadoPartido.FINALIZADO && partido.getTipoCierre() == null) {
+        if (partido.getEstado() == EstadoPartido.FINALIZADO && partido.getTipoCierre() == null
+                && !Boolean.TRUE.equals(partido.getReabierto())) {
             try {
                 if (partido.getEquipoLocalTorneo() != null) {
                     multaService.decrementarSuspensiones(partido.getEquipoLocalTorneo().getId());
@@ -270,6 +286,11 @@ public class PartidoAdminService {
         }
         var pj = partidoJugadorRepo.findByPartidoIdAndPersonaId(partidoId, personaId)
                 .orElseThrow(() -> new ResourceNotFoundException("El jugador no esta en la alineacion."));
+        // Spec 0030: con algo anotado no sale de la alineación; primero se quitan sus eventos.
+        if (eventoRepo.existsByPartidoIdAndPersonaId(partidoId, personaId)) {
+            throw ApiException.conflict("JUGADOR_CON_EVENTOS",
+                    "Ese jugador ya tiene eventos en este partido. Quítalos antes de sacarlo de la alineación.");
+        }
         partidoJugadorRepo.delete(pj);
     }
 
@@ -285,6 +306,8 @@ public class PartidoAdminService {
         var miembros = jugadorEquipoRepo.findByEquipoTorneoIdOrderByFechaInicioAsc(equipoTorneoId);
         for (var je : miembros) {
             if (je.getEstado() != EstadoMembresia.ACTIVO) continue;
+            // Spec 0030: "alinear a todos" no se salta la regla de quién puede jugar.
+            if (!multaService.consultarElegibilidad(je.getPersonaId(), partido.getTorneo().getId()).apto()) continue;
             var existente = partidoJugadorRepo.findByPartidoIdAndPersonaId(partidoId, je.getPersonaId());
             if (existente.isEmpty()) {
                 partidoJugadorRepo.save(PartidoJugador.builder()
@@ -384,13 +407,22 @@ public class PartidoAdminService {
             throw new RuntimeException("Solo se puede reabrir un partido en estado FINALIZADO.");
         }
         partido.setEstado(EstadoPartido.EN_CURSO);
+        partido.setReabierto(true);
         partidoRepo.save(partido);
+        log.info("[AUDIT][PARTIDO_REABIERTO] partido={}", partidoId);
         return toPartidoDTO(partido);
     }
 
     // ── Privados ───────────────────────────────────────────────
 
+    /**
+     * Si al equipo no se le pasó lista, al cerrar se da por jugado a todo su plantel (como antes).
+     * Spec 0030: si ya tiene alineación, se respeta: quien no se alineó no jugó.
+     */
     private void asegurarParticipantes(Partido partido, EquipoTorneo equipoTorneo) {
+        if (partidoJugadorRepo.existsByPartidoIdAndEquipoTorneoIdAndJugoTrue(partido.getId(), equipoTorneo.getId())) {
+            return;
+        }
         var miembros = jugadorEquipoRepo.findByEquipoTorneoIdOrderByFechaInicioAsc(equipoTorneo.getId());
         for (var je : miembros) {
             if (je.getEstado() != EstadoMembresia.ACTIVO) continue;

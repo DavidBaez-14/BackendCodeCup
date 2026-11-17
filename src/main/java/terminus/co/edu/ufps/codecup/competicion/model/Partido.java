@@ -67,4 +67,12 @@ public class Partido {
     /** Spec 0025: dónde se juega (por ejemplo "Cancha 2"). Lo programa el admin; opcional. */
     @Column(name = "lugar", length = 120)
     private String lugar;
+
+    /**
+     * Spec 0030: el admin lo reabrió después de cerrado. Al volver a cerrarlo no se descuentan otra
+     * vez las fechas de suspensión, que ya se descontaron en el primer cierre.
+     */
+    @Builder.Default
+    @Column(name = "reabierto", nullable = false)
+    private Boolean reabierto = false;
 }

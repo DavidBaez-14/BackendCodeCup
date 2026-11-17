@@ -76,6 +76,17 @@ public class AuthController {
         return ResponseEntity.ok(invitacionService.vistaPrevia(token));
     }
 
+    /**
+     * Spec 0030: las invitaciones pendientes dirigidas al correo de la sesión, para aceptarlas sin
+     * tener el enlace. Vacía si no hay ninguna. La ruta no cuelga de {@code /invitaciones/} porque
+     * ese GET es público.
+     */
+    @GetMapping("/mis-invitaciones")
+    public ResponseEntity<java.util.List<terminus.co.edu.ufps.codecup.identidad.dto.MiInvitacionDTO>> misInvitaciones(
+            @AuthenticationPrincipal Jwt jwt) {
+        return ResponseEntity.ok(invitacionService.pendientesPara(jwt.getClaimAsString("email")));
+    }
+
     @PostMapping("/invitaciones/{token}/aceptar")
     public ResponseEntity<MeResponseDTO> aceptarInvitacion(@AuthenticationPrincipal Jwt jwt,
                                                            @PathVariable String token) {

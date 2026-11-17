@@ -33,6 +33,12 @@ public class PlanillaDTO {
     /** Se pueden registrar eventos y cambiar la alineación (no está cerrado ni en descanso). */
     private boolean editable;
 
+    /**
+     * Spec 0030: quien pide la planilla administra el torneo y el partido está FINALIZADO, así que
+     * puede reabrirlo ({@code POST …/admin/partidos/{id}/reabrir}) para corregirlo. Un árbitro no.
+     */
+    private boolean puedeReabrir;
+
     @Data
     @Builder
     @NoArgsConstructor
@@ -63,5 +69,7 @@ public class PlanillaDTO {
         private int goles;
         private boolean apto;
         private List<String> motivos;
+        /** Spec 0030: ya tiene una tarjeta azul o roja en este partido; no se le anota nada más. */
+        private boolean expulsado;
     }
 }

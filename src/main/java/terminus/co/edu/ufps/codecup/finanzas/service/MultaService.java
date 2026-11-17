@@ -56,12 +56,24 @@ public class MultaService {
         }
         var cfg = config.get();
 
+        // Spec 0030: un partido reabierto se vuelve a cerrar. Las tarjetas que ya tienen su multa
+        // no generan otra: se descuentan las que existen por persona y tipo de sanción.
+        java.util.Map<String, Integer> yaGeneradas = new java.util.HashMap<>();
+        for (var existente : multaRepo.findByPartidoId(partidoId)) {
+            yaGeneradas.merge(existente.getPersonaId() + "|" + existente.getTipoSancion(), 1, Integer::sum);
+        }
+
         var eventos = eventoRepo.findByPartidoIdOrderByOrdenAsc(partidoId);
         for (var ev : eventos) {
             if (ev.getTipoEvento() == TipoEvento.GOL) continue;
             if (ev.getPersonaId() == null) continue;
 
             TipoSancion tipoSancion = mapTipoSancion(ev.getTipoEvento());
+            String clave = ev.getPersonaId() + "|" + tipoSancion;
+            if (yaGeneradas.getOrDefault(clave, 0) > 0) {
+                yaGeneradas.merge(clave, -1, Integer::sum);
+                continue;
+            }
             BigDecimal monto = calcularMonto(tipoSancion, cfg);
             int suspension = (tipoSancion == TipoSancion.ROJA || tipoSancion == TipoSancion.ROJA_DIRECTA)
                     ? cfg.getFechasSuspensionRoja() : 0;

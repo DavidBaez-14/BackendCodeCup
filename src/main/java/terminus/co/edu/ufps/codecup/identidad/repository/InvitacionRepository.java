@@ -15,6 +15,8 @@ public interface InvitacionRepository extends JpaRepository<Invitacion, UUID> {
 
     List<Invitacion> findByCorreoAndEstado(String correo, EstadoInvitacion estado);
 
+    List<Invitacion> findByCorreoAndEstadoOrderByCreatedAtDesc(String correo, EstadoInvitacion estado);
+
     boolean existsByCorreoAndRolAndEstado(String correo, Rol rol, EstadoInvitacion estado);
 
     boolean existsByCorreoAndRolAndEstadoAndAmbitoIsNull(String correo, Rol rol, EstadoInvitacion estado);
