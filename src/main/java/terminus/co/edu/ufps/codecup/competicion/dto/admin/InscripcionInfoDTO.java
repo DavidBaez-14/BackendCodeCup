@@ -19,4 +19,8 @@ public class InscripcionInfoDTO {
     private String bancoDestino;
     private String titularCuenta;
     private String estadoComprobante;
+    /** Spec 0032: PENDIENTE_PAGO, APROBADO, RECHAZADO o EXPULSADO; null si no tiene inscripción. */
+    private String estadoInscripcion;
+    /** Spec 0032: por qué se rechazó el comprobante; solo si está RECHAZADO. */
+    private String motivoRechazoComprobante;
 }

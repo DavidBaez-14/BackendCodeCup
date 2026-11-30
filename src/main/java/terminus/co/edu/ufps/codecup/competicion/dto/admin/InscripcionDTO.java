@@ -26,4 +26,10 @@ public class InscripcionDTO {
     private LocalDateTime fechaExpulsion;
     private String motivoExpulsion;
     private BigDecimal montoInscripcion;
+    /** Spec 0032: el comprobante de pago de esta inscripción, o null si el delegado no ha subido ninguno. */
+    private ComprobanteResumen comprobante;
+
+    /** Spec 0032. {@code estado}: PENDIENTE_REVISION, APROBADO o RECHAZADO. */
+    public record ComprobanteResumen(UUID id, String estado, LocalDateTime fechaSubida, String motivoRechazo) {
+    }
 }

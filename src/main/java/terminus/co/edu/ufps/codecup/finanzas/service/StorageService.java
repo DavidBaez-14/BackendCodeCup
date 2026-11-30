@@ -35,15 +35,18 @@ public class StorageService {
     private String bucket;
 
     public UploadUrlResult generarUploadUrl(UUID equipoTorneoId) {
-        // Clave determinista: un solo archivo por inscripcion. Al re-subir se sobrescribe
-        // (el PUT del cliente envia x-upsert: true), evitando duplicados/huerfanos en Storage.
+        // Clave determinista: un solo archivo por inscripcion. Al re-subir se sobrescribe, sin
+        // duplicados ni huerfanos en Storage. Spec 0032: la sobrescritura se pide AL FIRMAR
+        // (x-upsert: true queda dentro del token); el x-upsert del PUT del cliente no cuenta.
         String fileKey = equipoTorneoId + "/comprobante";
 
         try {
+            HttpHeaders headers = headers();
+            headers.set("x-upsert", "true");
             var response = restTemplate.exchange(
                     supabaseUrl + "/storage/v1/object/upload/sign/" + bucket + "/" + fileKey,
                     HttpMethod.POST,
-                    new HttpEntity<>(Map.of(), headers()),
+                    new HttpEntity<>(Map.of(), headers),
                     String.class);
 
             JsonNode json = objectMapper.readTree(response.getBody());

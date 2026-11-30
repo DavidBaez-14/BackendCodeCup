@@ -56,10 +56,16 @@ public class DelegadoService {
                 .orElse(null);
 
         String estadoComprobante = null;
+        String motivoRechazo = null;
         if (et != null) {
             var comprobantes = comprobanteRepo.findByReferenciaId(et.getId());
             if (!comprobantes.isEmpty()) {
-                estadoComprobante = comprobantes.get(0).getEstado().name();
+                var c = comprobantes.get(0);
+                estadoComprobante = c.getEstado().name();
+                // Spec 0032: el delegado necesita saber por qué, para volver a subir la foto.
+                if (c.getEstado() == terminus.co.edu.ufps.codecup.finanzas.model.EstadoComprobante.RECHAZADO) {
+                    motivoRechazo = c.getMotivoRechazo();
+                }
             }
         }
 
@@ -70,6 +76,8 @@ public class DelegadoService {
                 .bancoDestino(torneo.getBancoDestino())
                 .titularCuenta(torneo.getTitularCuenta())
                 .estadoComprobante(estadoComprobante)
+                .estadoInscripcion(et != null ? et.getEstadoInscripcion().name() : null)
+                .motivoRechazoComprobante(motivoRechazo)
                 .build();
     }
 

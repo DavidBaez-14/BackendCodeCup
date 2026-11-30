@@ -542,7 +542,18 @@ public class TorneoAdminService {
                 .fechaExpulsion(et.getFechaExpulsion())
                 .motivoExpulsion(et.getMotivoExpulsion())
                 .montoInscripcion(et.getTorneo().getMontoInscripcion())
+                .comprobante(comprobanteDe(et))
                 .build();
+    }
+
+    /** Spec 0032: el comprobante de pago de la inscripción (uno por inscripción), para que el creador lo revise. */
+    private InscripcionDTO.ComprobanteResumen comprobanteDe(EquipoTorneo et) {
+        return comprobanteRepo.findByReferenciaId(et.getId()).stream()
+                .filter(c -> c.getTipo() == terminus.co.edu.ufps.codecup.finanzas.model.TipoComprobante.INSCRIPCION)
+                .findFirst()
+                .map(c -> new InscripcionDTO.ComprobanteResumen(
+                        c.getId(), c.getEstado().name(), c.getFechaSubida(), c.getMotivoRechazo()))
+                .orElse(null);
     }
 
     public TorneoDTO toDTO(Torneo t) {

@@ -41,12 +41,14 @@ class StorageServiceTest {
         ReflectionTestUtils.setField(service, "bucket", "comprobantes-inscripcion");
     }
 
+    /** Spec 0032 CA-1: además, la firma permite reemplazar la foto (volver a subir tras un rechazo). */
     @Test
-    void firmarSubida_usaSoloApikey() {
+    void firmarSubida_usaSoloApikey_yPermiteReemplazar() {
         var etId = UUID.randomUUID();
         server.expect(requestTo(URL + "/storage/v1/object/upload/sign/comprobantes-inscripcion/" + etId + "/comprobante"))
                 .andExpect(method(HttpMethod.POST))
                 .andExpect(header("apikey", "sb_secret_prueba"))
+                .andExpect(header("x-upsert", "true"))
                 .andExpect(headerDoesNotExist(HttpHeaders.AUTHORIZATION))
                 .andRespond(withSuccess("{\"url\":\"/object/upload/sign/x?token=t\"}", MediaType.APPLICATION_JSON));
 
