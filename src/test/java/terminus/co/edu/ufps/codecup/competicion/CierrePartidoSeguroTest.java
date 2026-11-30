@@ -363,7 +363,32 @@ class CierrePartidoSeguroTest extends AuthTestSupport {
                 .andExpect(jsonPath("$.eventos", hasSize(0)));
     }
 
+    // ── CA-13: el W.O. no cuenta como fecha cumplida (decisión de David) ─
+
+    @Test
+    void ca13_elWoNoDescuentaLaSuspension_niAlQueGanaNiAlQuePierde() throws Exception {
+        var m = liga();
+        var delLocal = suspensionDe(m, m.jugadorLocal(), m.local());
+        var delVisitante = suspensionDe(m, m.jugadorVisitante(), m.visitante());
+
+        wo(m.admin(), m.partido(), m.local()).andExpect(status().isOk());
+
+        assertThat(multaRepository.findById(delLocal.getId()).orElseThrow().getPartidosSuspensionRestantes()).isEqualTo(1);
+        assertThat(multaRepository.findById(delVisitante.getId()).orElseThrow().getPartidosSuspensionRestantes()).isEqualTo(1);
+    }
+
     // ── Soporte ─────────────────────────────────────────────────────────
+
+    /** Una roja de un partido anterior con una fecha por cumplir. */
+    private Multa suspensionDe(Liga m, UUID personaId, EquipoTorneo et) {
+        return multaRepository.save(Multa.builder()
+                .personaId(personaId).partidoId(UUID.randomUUID())
+                .equipoTorneoId(et.getId()).torneoId(m.torneo().getId())
+                .tipoSancion(TipoSancion.ROJA).monto(BigDecimal.ZERO).estado(EstadoMulta.PAGADA)
+                .partidosSuspension(1).partidosSuspensionRestantes(1).habilitadoManual(false)
+                .fechaGeneracion(LocalDateTime.now())
+                .build());
+    }
 
     private record Liga(Torneo torneo, Usuario admin, EquipoTorneo local, EquipoTorneo visitante,
                         UUID jugadorLocal, UUID jugadorVisitante, Partido partido) {
