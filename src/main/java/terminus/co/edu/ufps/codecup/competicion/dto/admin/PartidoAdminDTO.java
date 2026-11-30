@@ -19,6 +19,9 @@ public class PartidoAdminDTO {
     private String visitanteNombre;
     private Integer golesLocal;
     private Integer golesVisitante;
+    /** Spec 0031: la tanda de una eliminatoria empatada; null si no fue a penales. */
+    private Integer penalesLocal;
+    private Integer penalesVisitante;
 
     private String fase;
     private Integer jornada;

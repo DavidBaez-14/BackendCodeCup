@@ -16,6 +16,9 @@ public interface EventoPartidoRepository extends JpaRepository<EventoPartido, UU
     /** Spec 0030: el jugador tiene algo anotado en ese partido. */
     boolean existsByPartidoIdAndPersonaId(UUID partidoId, UUID personaId);
 
+    /** Spec 0031: si el partido ya tiene algo anotado. */
+    boolean existsByPartidoId(UUID partidoId);
+
     /** Spec 0030: el jugador ya tiene una de esas tarjetas en ese partido (expulsión). */
     boolean existsByPartidoIdAndPersonaIdAndTipoEventoIn(UUID partidoId, UUID personaId,
                                                          java.util.Collection<TipoEvento> tipos);

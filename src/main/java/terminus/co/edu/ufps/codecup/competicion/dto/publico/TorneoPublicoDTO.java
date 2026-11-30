@@ -59,7 +59,8 @@ public class TorneoPublicoDTO {
     public record EquipoEnPartido(UUID equipoTorneoId, String nombre) {
     }
 
-    public record Marcador(int local, int visitante) {
+    /** Spec 0031: {@code penalesLocal}/{@code penalesVisitante} en null si no fue a penales. */
+    public record Marcador(int local, int visitante, Integer penalesLocal, Integer penalesVisitante) {
     }
 
     /** {@code local} y {@code visitante} en null si la llave aún no está definida. */

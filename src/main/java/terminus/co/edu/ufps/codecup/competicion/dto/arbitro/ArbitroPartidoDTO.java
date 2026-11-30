@@ -29,16 +29,19 @@ public class ArbitroPartidoDTO {
     private EquipoEnPartido visitante;
     private LocalDateTime fechaHora;
     private String lugar;
-    /** PROGRAMADO, EN_CURSO, FINALIZADO, APLAZADO o WO. */
+    /** PROGRAMADO, EN_CURSO, FINALIZADO, APLAZADO, WO o DESCANSO. */
     private String estado;
     /** Null mientras está PROGRAMADO. */
     private Marcador marcador;
+    /** Spec 0031: fuera de la fase de grupos. Si termina empatado, se define por penales. */
+    private boolean eliminatoria;
     /** Se lo asignaron a esta cuenta (false si lo ve por el permiso "todos los partidos"). */
     private boolean asignado;
 
     public record EquipoEnPartido(UUID equipoTorneoId, String nombre) {
     }
 
-    public record Marcador(int local, int visitante) {
+    /** Spec 0031: {@code penalesLocal}/{@code penalesVisitante} en null si no fue a penales. */
+    public record Marcador(int local, int visitante, Integer penalesLocal, Integer penalesVisitante) {
     }
 }

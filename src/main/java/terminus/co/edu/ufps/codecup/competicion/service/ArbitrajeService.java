@@ -109,11 +109,12 @@ public class ArbitrajeService {
         return PlanillaDTO.builder()
                 .partido(toDTO(p, partidoArbitroRepo.existsByPartidoIdAndCuentaId(partidoId, cuentaId)))
                 .tiposEvento(Arrays.stream(TipoEvento.values()).map(Enum::name).toList())
-                .local(equipo(p.getEquipoLocalTorneo(), torneoId, alineacion, expulsados))
-                .visitante(equipo(p.getEquipoVisitanteTorneo(), torneoId, alineacion, expulsados))
+                .local(equipo(p.getEquipoLocalTorneo(), p, alineacion, expulsados))
+                .visitante(equipo(p.getEquipoVisitanteTorneo(), p, alineacion, expulsados))
                 .eventos(partidoAdminService.listarEventos(partidoId))
                 .editable(!CERRADOS.contains(p.getEstado()) && p.getEstado() != EstadoPartido.DESCANSO)
-                .puedeReabrir(p.getEstado() == EstadoPartido.FINALIZADO
+                // Spec 0031: también se reabre un W.O.
+                .puedeReabrir((p.getEstado() == EstadoPartido.FINALIZADO || p.getEstado() == EstadoPartido.WO)
                         && rolRepo.existsByTorneoIdAndCuentaIdAndRol(torneoId, cuentaId, RolTorneo.ADMIN))
                 .build();
     }
@@ -196,7 +197,8 @@ public class ArbitrajeService {
         var visitante = p.getEquipoVisitanteTorneo();
         ArbitroPartidoDTO.Marcador marcador = null;
         if (p.getEstado() != EstadoPartido.PROGRAMADO) {
-            marcador = new ArbitroPartidoDTO.Marcador(goles(p, local), goles(p, visitante));
+            marcador = new ArbitroPartidoDTO.Marcador(goles(p, local), goles(p, visitante),
+                    p.getPenalesLocal(), p.getPenalesVisitante());
         }
         return ArbitroPartidoDTO.builder()
                 .partidoId(p.getId())
@@ -214,6 +216,7 @@ public class ArbitrajeService {
                 .lugar(p.getLugar())
                 .estado(p.getEstado().name())
                 .marcador(marcador)
+                .eliminatoria(ResultadoPartido.esEliminatoria(p))
                 .asignado(asignado)
                 .build();
     }
@@ -223,9 +226,10 @@ public class ArbitrajeService {
         return (int) eventoRepo.countByPartidoIdAndEquipoTorneoIdAndTipoEvento(p.getId(), et.getId(), TipoEvento.GOL);
     }
 
-    private PlanillaDTO.Equipo equipo(EquipoTorneo et, UUID torneoId, Map<UUID, PartidoJugador> alineacion,
+    private PlanillaDTO.Equipo equipo(EquipoTorneo et, Partido partido, Map<UUID, PartidoJugador> alineacion,
                                       Set<UUID> expulsados) {
         if (et == null) return null;
+        UUID torneoId = partido.getTorneo().getId();
         List<JugadorEquipo> plantel = new ArrayList<>(jugadorEquipoRepo.findByEquipoTorneoIdOrderByFechaInicioAsc(et.getId()));
         Set<UUID> activos = new HashSet<>();
         plantel.removeIf(je -> {
@@ -240,7 +244,9 @@ public class ArbitrajeService {
                 .map(je -> {
                     var persona = personas.get(je.getPersonaId());
                     var pj = alineacion.get(je.getPersonaId());
-                    var elegibilidad = multaService.consultarElegibilidad(je.getPersonaId(), torneoId);
+                    // Spec 0031: las multas que nacieron en este partido no cuentan dentro de él.
+                    var elegibilidad = multaService.consultarElegibilidadEnPartido(
+                            je.getPersonaId(), torneoId, partido.getId());
                     return PlanillaDTO.Jugador.builder()
                             .personaId(je.getPersonaId())
                             .nombre(nombre(persona, je))

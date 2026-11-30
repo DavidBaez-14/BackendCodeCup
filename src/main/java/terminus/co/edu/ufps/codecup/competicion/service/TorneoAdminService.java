@@ -57,6 +57,7 @@ public class TorneoAdminService {
     private final PermisosTorneo permisos;
     private final ReglasInscripcion reglasInscripcion;
     private final terminus.co.edu.ufps.codecup.competicion.repository.PartidoArbitroRepository partidoArbitroRepo;
+    private final ResultadoPartido resultado;
 
     /** Spec 0024: quien lo crea queda como su admin (sin rol global). */
     @Transactional
@@ -405,9 +406,10 @@ public class TorneoAdminService {
             if (p.getEstado() != EstadoPartido.FINALIZADO
                     && p.getEstado() != EstadoPartido.WO) continue;
 
+            // Spec 0031: la misma regla que el cuadro; una final empatada la define la tanda de penales.
             if (p.getFase() == FaseTorneo.FINAL) {
-                var ganador = determinarGanador(p);
-                var perdedor = determinarPerdedor(p);
+                var ganador = resultado.ganador(p);
+                var perdedor = resultado.perdedor(p);
                 if (ganador != null) {
                     guardarTitulo(torneo, ganador, Puesto.CAMPEON);
                 }
@@ -415,34 +417,12 @@ public class TorneoAdminService {
                     guardarTitulo(torneo, perdedor, Puesto.SUBCAMPEON);
                 }
             } else if (p.getFase() == FaseTorneo.TERCER_PUESTO) {
-                var ganador = determinarGanador(p);
+                var ganador = resultado.ganador(p);
                 if (ganador != null) {
                     guardarTitulo(torneo, ganador, Puesto.TERCERO);
                 }
             }
         }
-    }
-
-    private EquipoTorneo determinarGanador(Partido p) {
-        if (p.getEquipoLocalTorneo() == null || p.getEquipoVisitanteTorneo() == null) return null;
-        long gLocal = eventoPartidoRepo.countByPartidoIdAndEquipoTorneoIdAndTipoEvento(
-                p.getId(), p.getEquipoLocalTorneo().getId(), TipoEvento.GOL);
-        long gVis = eventoPartidoRepo.countByPartidoIdAndEquipoTorneoIdAndTipoEvento(
-                p.getId(), p.getEquipoVisitanteTorneo().getId(), TipoEvento.GOL);
-        if (gLocal > gVis) return p.getEquipoLocalTorneo();
-        if (gVis > gLocal) return p.getEquipoVisitanteTorneo();
-        return null;
-    }
-
-    private EquipoTorneo determinarPerdedor(Partido p) {
-        if (p.getEquipoLocalTorneo() == null || p.getEquipoVisitanteTorneo() == null) return null;
-        long gLocal = eventoPartidoRepo.countByPartidoIdAndEquipoTorneoIdAndTipoEvento(
-                p.getId(), p.getEquipoLocalTorneo().getId(), TipoEvento.GOL);
-        long gVis = eventoPartidoRepo.countByPartidoIdAndEquipoTorneoIdAndTipoEvento(
-                p.getId(), p.getEquipoVisitanteTorneo().getId(), TipoEvento.GOL);
-        if (gLocal < gVis) return p.getEquipoLocalTorneo();
-        if (gVis < gLocal) return p.getEquipoVisitanteTorneo();
-        return null;
     }
 
     private void guardarTitulo(Torneo torneo, EquipoTorneo et, Puesto puesto) {

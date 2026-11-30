@@ -37,9 +37,11 @@ public class AdminPartidoController {
         return ResponseEntity.noContent().build();
     }
 
+    /** Spec 0031: el cuerpo es opcional; solo lleva los penales de una eliminatoria empatada. */
     @PostMapping("/{partidoId}/cerrar")
-    public ResponseEntity<PartidoAdminDTO> cerrar(@PathVariable UUID partidoId) {
-        return ResponseEntity.ok(partidoAdminService.cerrarPartido(partidoId));
+    public ResponseEntity<PartidoAdminDTO> cerrar(@PathVariable UUID partidoId,
+                                                  @RequestBody(required = false) CerrarPartidoRequest req) {
+        return ResponseEntity.ok(partidoAdminService.cerrarPartido(partidoId, req));
     }
 
     // ── Alineación ──────────────────────────────────────────────

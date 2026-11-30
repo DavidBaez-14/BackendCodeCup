@@ -182,6 +182,23 @@ public class MultaService {
         return new ElegibilidadDTO(motivos.isEmpty(), motivos);
     }
 
+    /**
+     * Spec 0031: si la persona puede jugar {@code partidoId}. Igual que {@link #consultarElegibilidad},
+     * pero sin contar las multas que nacieron en ese mismo partido: al reabrirlo, la amarilla o la roja
+     * que se sacó ahí no la deja fuera de su propio partido.
+     */
+    @Transactional(readOnly = true)
+    public ElegibilidadDTO consultarElegibilidadEnPartido(UUID personaId, UUID torneoId, UUID partidoId) {
+        List<String> motivos = new ArrayList<>();
+        if (multaRepo.existeSuspensionActivaFueraDelPartido(personaId, torneoId, partidoId)) {
+            motivos.add("SUSPENSION_ACTIVA");
+        }
+        if (multaRepo.existeMultaFueraDelPartido(personaId, torneoId, EstadoMulta.PENDIENTE, partidoId)) {
+            motivos.add("MULTA_PENDIENTE");
+        }
+        return new ElegibilidadDTO(motivos.isEmpty(), motivos);
+    }
+
     @Transactional
     public MultaDTO registrarPago(UUID multaId, UUID partidoPagoId, UUID cuentaActor) {
         var multa = multaRepo.findById(multaId)
@@ -251,10 +268,16 @@ public class MultaService {
         return toDTO(multa);
     }
 
+    /**
+     * Descuenta una fecha a las suspensiones activas del equipo porque jugó {@code partidoJugadoId}.
+     * Spec 0031: las que nacieron en ese mismo partido no se tocan; la roja se cumple desde el
+     * partido siguiente.
+     */
     @Transactional
-    public void decrementarSuspensiones(UUID equipoTorneoId) {
+    public void decrementarSuspensiones(UUID equipoTorneoId, UUID partidoJugadoId) {
         var activas = multaRepo.findSuspensionesActivasByEquipoTorneo(equipoTorneoId);
         for (var multa : activas) {
+            if (partidoJugadoId != null && partidoJugadoId.equals(multa.getPartidoId())) continue;
             int restantes = multa.getPartidosSuspensionRestantes() != null
                     ? multa.getPartidosSuspensionRestantes() : 0;
             if (restantes > 0) {

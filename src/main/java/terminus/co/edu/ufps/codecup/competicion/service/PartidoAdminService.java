@@ -32,6 +32,7 @@ public class PartidoAdminService {
     private final BracketAutoFillService bracketAutoFillService;
     private final terminus.co.edu.ufps.codecup.finanzas.service.MultaService multaService;
     private final terminus.co.edu.ufps.codecup.competicion.repository.PartidoArbitroRepository partidoArbitroRepo;
+    private final ResultadoPartido resultado;
 
     @Transactional(readOnly = true)
     public List<PartidoAdminDTO> listarPorTorneo(UUID torneoId) {
@@ -66,17 +67,13 @@ public class PartidoAdminService {
             throw new RuntimeException("Tipo de evento invalido. Valores validos: GOL, AMARILLA, AZUL, ROJA.");
         }
 
+        exigirEquipos(partido);
         UUID personaId = req.getPersonaId();
         directorioPersonas.buscar(personaId)
                 .orElseThrow(() -> new ResourceNotFoundException("Jugador no encontrado."));
         var equipoTorneo = equipoTorneoRepo.findById(req.getEquipoTorneoId())
                 .orElseThrow(() -> new ResourceNotFoundException("Equipo del torneo no encontrado."));
-
-        boolean esLocal = partido.getEquipoLocalTorneo().getId().equals(equipoTorneo.getId());
-        boolean esVisitante = partido.getEquipoVisitanteTorneo().getId().equals(equipoTorneo.getId());
-        if (!esLocal && !esVisitante) {
-            throw new RuntimeException("El equipo no participa en este partido.");
-        }
+        exigirQueJuegue(partido, equipoTorneo);
 
         // Spec 0030: solo se le anota a quien está alineado con ese equipo y sigue en la cancha.
         boolean alineado = partidoJugadorRepo.findByPartidoIdAndPersonaId(partidoId, personaId)
@@ -91,6 +88,8 @@ public class PartidoAdminService {
             throw ApiException.conflict("JUGADOR_EXPULSADO",
                     "Ese jugador ya fue expulsado de este partido: no se le puede anotar nada más.");
         }
+        // Spec 0031: quien quedó suspendido o debe una multa después de alinearlo tampoco juega.
+        exigirApto(partido, personaId);
 
         Integer max = eventoRepo.findMaxOrdenByPartidoId(partidoId);
         int orden = (max == null ? 0 : max) + 1;
@@ -153,39 +152,27 @@ public class PartidoAdminService {
         eventoRepo.delete(evento);
     }
 
+    /** Spec 0031: {@code req} es opcional; sin él se cierra como antes (CA-12). */
     @Transactional
-    public PartidoAdminDTO cerrarPartido(UUID partidoId) {
+    public PartidoAdminDTO cerrarPartido(UUID partidoId, CerrarPartidoRequest req) {
         var partido = partidoRepo.findById(partidoId)
                 .orElseThrow(() -> new ResourceNotFoundException("Partido no encontrado."));
-        if (partido.getEstado() == EstadoPartido.FINALIZADO) {
+        if (partido.getEstado() == EstadoPartido.FINALIZADO || partido.getEstado() == EstadoPartido.WO) {
             return toPartidoDTO(partido);
         }
         if (partido.getEstado() == EstadoPartido.DESCANSO) {
             throw new RuntimeException("Este partido quedo en DESCANSO y no puede cerrarse con resultado.");
         }
+        exigirEquipos(partido);
+        // Spec 0031: se valida antes de tocar nada; si faltan los penales, el partido sigue abierto.
+        resolverPenales(partido, req);
         asegurarParticipantes(partido, partido.getEquipoLocalTorneo());
         asegurarParticipantes(partido, partido.getEquipoVisitanteTorneo());
         partido.setEstado(EstadoPartido.FINALIZADO);
         partidoRepo.save(partido);
 
-        // Auto-avance en bracket eliminatorio
-        if (partido.getSiguientePartido() != null
-                && partido.getEquipoLocalTorneo() != null
-                && partido.getEquipoVisitanteTorneo() != null) {
-            long golesLocal = eventoRepo.countByPartidoIdAndEquipoTorneoIdAndTipoEvento(
-                    partido.getId(), partido.getEquipoLocalTorneo().getId(), TipoEvento.GOL);
-            long golesVisitante = eventoRepo.countByPartidoIdAndEquipoTorneoIdAndTipoEvento(
-                    partido.getId(), partido.getEquipoVisitanteTorneo().getId(), TipoEvento.GOL);
-            EquipoTorneo ganador = null;
-            if (golesLocal > golesVisitante) {
-                ganador = partido.getEquipoLocalTorneo();
-            } else if (golesVisitante > golesLocal) {
-                ganador = partido.getEquipoVisitanteTorneo();
-            }
-            if (ganador != null) {
-                fixtureService.avanzarGanador(partido, ganador);
-            }
-        }
+        // Auto-avance en bracket eliminatorio: el ganador por goles o, si hubo empate, por penales.
+        avanzarEnElCuadro(partido, resultado.ganador(partido));
 
         // Generar multas automaticas si no es WO ni DESCANSO ni SIN_PAGO_ARBITRAJE
         if (partido.getEstado() != EstadoPartido.WO
@@ -199,26 +186,72 @@ public class PartidoAdminService {
             }
         }
 
-        // Decrementar suspensiones de ambos equipos si el partido finalizo normalmente
+        // Decrementar suspensiones de ambos equipos si el partido finalizo normalmente.
+        // Spec 0031: sin contar las que nacieron en este partido; la roja se cumple desde el siguiente.
         if (partido.getEstado() == EstadoPartido.FINALIZADO && partido.getTipoCierre() == null
                 && !Boolean.TRUE.equals(partido.getReabierto())) {
             try {
-                if (partido.getEquipoLocalTorneo() != null) {
-                    multaService.decrementarSuspensiones(partido.getEquipoLocalTorneo().getId());
-                }
-                if (partido.getEquipoVisitanteTorneo() != null) {
-                    multaService.decrementarSuspensiones(partido.getEquipoVisitanteTorneo().getId());
-                }
+                multaService.decrementarSuspensiones(partido.getEquipoLocalTorneo().getId(), partido.getId());
+                multaService.decrementarSuspensiones(partido.getEquipoVisitanteTorneo().getId(), partido.getId());
             } catch (Exception e) {
                 org.slf4j.LoggerFactory.getLogger(PartidoAdminService.class)
                         .error("Decremento de suspension fallo para partido {}: {}", partido.getId(), e.getMessage(), e);
             }
         }
 
-        // Si el partido que se cierra es de fase GRUPOS, intentar poblar el bracket.
-        // Try/catch defensivo: si falla, no rompe el cierre del partido.
-        if (partido.getFase() == terminus.co.edu.ufps.codecup.competicion.model.FaseTorneo.GRUPOS
-                && partido.getTorneo() != null) {
+        poblarEliminatoriasSiTerminanLosGrupos(partido);
+
+        return toPartidoDTO(partido);
+    }
+
+    /**
+     * Spec 0031: una eliminatoria empatada se define por penales (los del cuerpo o, si se reabrió,
+     * los que ya tenía). Fuera de ese caso no se aceptan y los que hubiera se borran.
+     */
+    private void resolverPenales(Partido partido, CerrarPartidoRequest req) {
+        Integer local = req == null ? null : req.getPenalesLocal();
+        Integer visitante = req == null ? null : req.getPenalesVisitante();
+        boolean enviados = local != null || visitante != null;
+        boolean empate = resultado.goles(partido, partido.getEquipoLocalTorneo())
+                == resultado.goles(partido, partido.getEquipoVisitanteTorneo());
+
+        if (!ResultadoPartido.esEliminatoria(partido) || !empate) {
+            if (enviados) {
+                throw ApiException.conflict("PENALES_NO_APLICAN",
+                        "Los penales solo se anotan cuando una eliminatoria termina empatada.");
+            }
+            partido.setPenalesLocal(null);
+            partido.setPenalesVisitante(null);
+            return;
+        }
+        if (!enviados) {
+            local = partido.getPenalesLocal();
+            visitante = partido.getPenalesVisitante();
+        }
+        if (local == null || visitante == null) {
+            throw ApiException.conflict("FALTAN_PENALES",
+                    "El partido terminó empatado y es de eliminatoria: anota cómo quedó la tanda de penales.");
+        }
+        if (local < 0 || visitante < 0 || local.equals(visitante)) {
+            throw ApiException.badRequest("PENALES_INVALIDOS", "La tanda de penales tiene que tener un ganador.");
+        }
+        partido.setPenalesLocal(local);
+        partido.setPenalesVisitante(visitante);
+    }
+
+    /** El ganador pasa al partido siguiente del cuadro, si lo hay. */
+    private void avanzarEnElCuadro(Partido partido, EquipoTorneo ganador) {
+        if (partido.getSiguientePartido() != null && ganador != null) {
+            fixtureService.avanzarGanador(partido, ganador);
+        }
+    }
+
+    /**
+     * Si el partido es de fase GRUPOS, intenta poblar el cuadro. Try/catch defensivo: si falla, no
+     * rompe el cierre del partido.
+     */
+    private void poblarEliminatoriasSiTerminanLosGrupos(Partido partido) {
+        if (partido.getFase() == FaseTorneo.GRUPOS && partido.getTorneo() != null) {
             try {
                 bracketAutoFillService.poblarSiFaseGruposCompleta(partido.getTorneo().getId());
             } catch (Exception ex) {
@@ -227,8 +260,6 @@ public class PartidoAdminService {
                                 partido.getTorneo().getId(), ex.getMessage(), ex);
             }
         }
-
-        return toPartidoDTO(partido);
     }
 
     // ── Alineación ─────────────────────────────────────────────
@@ -250,16 +281,13 @@ public class PartidoAdminService {
         if (partido.getEstado() == EstadoPartido.FINALIZADO || partido.getEstado() == EstadoPartido.WO) {
             throw new RuntimeException("No se puede modificar la alineacion de un partido cerrado.");
         }
-
-        var el = multaService.consultarElegibilidad(personaId, partido.getTorneo().getId());
-        if (!el.apto()) {
-            throw new RuntimeException("Jugador no apto: " + el.formatMotivos());
-        }
-
+        exigirEquipos(partido);
         var equipoTorneo = equipoTorneoRepo.findById(equipoTorneoId)
                 .orElseThrow(() -> new ResourceNotFoundException("Equipo del torneo no encontrado."));
+        exigirQueJuegue(partido, equipoTorneo);
         directorioPersonas.buscar(personaId)
                 .orElseThrow(() -> new ResourceNotFoundException("Jugador no encontrado."));
+        exigirApto(partido, personaId);
 
         var existente = partidoJugadorRepo.findByPartidoIdAndPersonaId(partidoId, personaId);
         if (existente.isPresent()) {
@@ -301,13 +329,15 @@ public class PartidoAdminService {
         if (partido.getEstado() == EstadoPartido.FINALIZADO || partido.getEstado() == EstadoPartido.WO) {
             throw new RuntimeException("No se puede modificar la alineacion de un partido cerrado.");
         }
+        exigirEquipos(partido);
         var equipoTorneo = equipoTorneoRepo.findById(equipoTorneoId)
                 .orElseThrow(() -> new ResourceNotFoundException("Equipo del torneo no encontrado."));
+        exigirQueJuegue(partido, equipoTorneo);
         var miembros = jugadorEquipoRepo.findByEquipoTorneoIdOrderByFechaInicioAsc(equipoTorneoId);
         for (var je : miembros) {
             if (je.getEstado() != EstadoMembresia.ACTIVO) continue;
             // Spec 0030: "alinear a todos" no se salta la regla de quién puede jugar.
-            if (!multaService.consultarElegibilidad(je.getPersonaId(), partido.getTorneo().getId()).apto()) continue;
+            if (!elegibilidadEn(partido, je.getPersonaId()).apto()) continue;
             var existente = partidoJugadorRepo.findByPartidoIdAndPersonaId(partidoId, je.getPersonaId());
             if (existente.isEmpty()) {
                 partidoJugadorRepo.save(PartidoJugador.builder()
@@ -335,14 +365,13 @@ public class PartidoAdminService {
             throw new RuntimeException("El partido ya esta cerrado.");
         }
 
+        exigirEquipos(partido);
+        if (ganadorEquipoTorneoId == null) {
+            throw new RuntimeException("Indica qué equipo gana por W.O. (ganadorEquipoTorneoId).");
+        }
         var ganador = equipoTorneoRepo.findById(ganadorEquipoTorneoId)
                 .orElseThrow(() -> new ResourceNotFoundException("Equipo del torneo no encontrado."));
-
-        boolean esLocal = partido.getEquipoLocalTorneo().getId().equals(ganador.getId());
-        boolean esVisitante = partido.getEquipoVisitanteTorneo().getId().equals(ganador.getId());
-        if (!esLocal && !esVisitante) {
-            throw new RuntimeException("El equipo ganador no participa en este partido.");
-        }
+        exigirQueJuegue(partido, ganador);
 
         // Limpiar eventos previos
         eventoRepo.deleteAll(eventoRepo.findByPartidoIdOrderByOrdenAsc(partidoId));
@@ -359,9 +388,16 @@ public class PartidoAdminService {
         }
 
         partido.setEstado(EstadoPartido.WO);
+        partido.setPenalesLocal(null);
+        partido.setPenalesVisitante(null);
         partidoRepo.save(partido);
 
         limpiarAlineacion(partidoId);
+
+        // Spec 0031: igual que al cerrar, el ganador avanza y, si era el último de grupos, se arma
+        // el cuadro. Sin multas ni descuento de suspensiones, como antes.
+        avanzarEnElCuadro(partido, ganador);
+        poblarEliminatoriasSiTerminanLosGrupos(partido);
 
         return toPartidoDTO(partido);
     }
@@ -403,17 +439,68 @@ public class PartidoAdminService {
     public PartidoAdminDTO reabrirPartido(UUID partidoId) {
         var partido = partidoRepo.findById(partidoId)
                 .orElseThrow(() -> new ResourceNotFoundException("Partido no encontrado."));
-        if (partido.getEstado() != EstadoPartido.FINALIZADO) {
-            throw new RuntimeException("Solo se puede reabrir un partido en estado FINALIZADO.");
+        if (partido.getEstado() != EstadoPartido.FINALIZADO && partido.getEstado() != EstadoPartido.WO) {
+            throw new RuntimeException("Solo se puede reabrir un partido FINALIZADO o con W.O.");
         }
-        partido.setEstado(EstadoPartido.EN_CURSO);
-        partido.setReabierto(true);
+        // Spec 0031: en eliminatoria, el resultado solo se cambia si el partido siguiente no empezó;
+        // su cupo se vacía y al volver a cerrar lo ocupa el ganador correcto.
+        var siguiente = partido.getSiguientePartido();
+        if (siguiente != null) {
+            boolean empezo = (siguiente.getEstado() != EstadoPartido.PROGRAMADO
+                    && siguiente.getEstado() != EstadoPartido.APLAZADO)
+                    || eventoRepo.existsByPartidoId(siguiente.getId())
+                    || partidoJugadorRepo.existsByPartidoId(siguiente.getId());
+            if (empezo) {
+                throw ApiException.conflict("SIGUIENTE_PARTIDO_EN_JUEGO",
+                        "El partido siguiente de la llave ya empezó: ya no se puede cambiar este resultado.");
+            }
+            fixtureService.liberarCupo(partido);
+        }
+        if (partido.getEstado() == EstadoPartido.WO) {
+            // El W.O. nunca descontó suspensiones: vuelve a jugarse como un partido nuevo.
+            eventoRepo.deleteAll(eventoRepo.findByPartidoIdOrderByOrdenAsc(partidoId));
+            partido.setEstado(EstadoPartido.PROGRAMADO);
+        } else {
+            partido.setEstado(EstadoPartido.EN_CURSO);
+            partido.setReabierto(true);
+        }
         partidoRepo.save(partido);
         log.info("[AUDIT][PARTIDO_REABIERTO] partido={}", partidoId);
         return toPartidoDTO(partido);
     }
 
     // ── Privados ───────────────────────────────────────────────
+
+    /** Spec 0031: un partido de una llave que todavía no se define no se opera. */
+    private static void exigirEquipos(Partido partido) {
+        if (partido.getEquipoLocalTorneo() == null || partido.getEquipoVisitanteTorneo() == null) {
+            throw ApiException.conflict("PARTIDO_SIN_EQUIPOS",
+                    "Este partido todavía no tiene sus dos equipos: se juega cuando se defina la llave.");
+        }
+    }
+
+    /** Spec 0031: el equipo tiene que ser uno de los dos del partido. Llamar después de {@link #exigirEquipos}. */
+    private static void exigirQueJuegue(Partido partido, EquipoTorneo equipoTorneo) {
+        if (!equipoTorneo.getId().equals(partido.getEquipoLocalTorneo().getId())
+                && !equipoTorneo.getId().equals(partido.getEquipoVisitanteTorneo().getId())) {
+            throw ApiException.conflict("EQUIPO_NO_PARTICIPA", "Ese equipo no juega este partido.");
+        }
+    }
+
+    /** Spec 0031: si tiene una suspensión o una multa pendiente (de otro partido), no juega. */
+    private void exigirApto(Partido partido, UUID personaId) {
+        var el = elegibilidadEn(partido, personaId);
+        if (!el.apto()) {
+            throw ApiException.conflict("JUGADOR_NO_APTO",
+                    "Ese jugador no puede jugar este partido (" + el.formatMotivos()
+                            + "). Sácalo de la alineación.");
+        }
+    }
+
+    /** Spec 0031: dentro de un partido no cuentan las multas que nacieron en ese mismo partido. */
+    private MultaService.ElegibilidadDTO elegibilidadEn(Partido partido, UUID personaId) {
+        return multaService.consultarElegibilidadEnPartido(personaId, partido.getTorneo().getId(), partido.getId());
+    }
 
     /**
      * Si al equipo no se le pasó lista, al cerrar se da por jugado a todo su plantel (como antes).
@@ -476,6 +563,8 @@ public class PartidoAdminService {
                 .visitanteNombre(visitante != null ? visitante.getEquipo().getNombre() : null)
                 .golesLocal((int) golesLocal)
                 .golesVisitante((int) golesVisitante)
+                .penalesLocal(p.getPenalesLocal())
+                .penalesVisitante(p.getPenalesVisitante())
                 .fase(p.getFase() != null ? p.getFase().name() : null)
                 .jornada(p.getJornada())
                 .grupo(p.getGrupo())

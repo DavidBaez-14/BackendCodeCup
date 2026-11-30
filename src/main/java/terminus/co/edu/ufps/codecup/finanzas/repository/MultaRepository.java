@@ -42,6 +42,24 @@ public interface MultaRepository extends JpaRepository<Multa, UUID> {
     boolean existsByPersonaIdAndTorneoIdAndTipoSancionAndPartidosSuspensionRestantesGreaterThanAndHabilitadoManualFalse(
             @Param("personaId") UUID personaId, @Param("torneoId") UUID torneoId);
 
+    /** Spec 0031: como la de arriba, sin contar las multas que nacieron en {@code partidoId}. */
+    @Query("SELECT COUNT(m) > 0 FROM Multa m WHERE m.personaId = :personaId AND m.torneoId = :torneoId " +
+           "AND m.tipoSancion IN ('ROJA', 'ROJA_DIRECTA') " +
+           "AND (m.partidosSuspensionRestantes IS NULL OR m.partidosSuspensionRestantes > 0) " +
+           "AND m.habilitadoManual = false " +
+           "AND (m.partidoId IS NULL OR m.partidoId <> :partidoId)")
+    boolean existeSuspensionActivaFueraDelPartido(@Param("personaId") UUID personaId,
+                                                  @Param("torneoId") UUID torneoId,
+                                                  @Param("partidoId") UUID partidoId);
+
+    /** Spec 0031: multas en ese estado, sin contar las que nacieron en {@code partidoId}. */
+    @Query("SELECT COUNT(m) > 0 FROM Multa m WHERE m.personaId = :personaId AND m.torneoId = :torneoId " +
+           "AND m.estado = :estado AND (m.partidoId IS NULL OR m.partidoId <> :partidoId)")
+    boolean existeMultaFueraDelPartido(@Param("personaId") UUID personaId,
+                                       @Param("torneoId") UUID torneoId,
+                                       @Param("estado") EstadoMulta estado,
+                                       @Param("partidoId") UUID partidoId);
+
     @Query("SELECT m FROM Multa m WHERE m.equipoTorneoId = :equipoTorneoId " +
            "AND m.tipoSancion IN ('ROJA', 'ROJA_DIRECTA') " +
            "AND (m.partidosSuspensionRestantes IS NULL OR m.partidosSuspensionRestantes > 0) " +

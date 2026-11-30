@@ -195,7 +195,8 @@ public class TorneoPublicoService {
                 d.getVisitante() == null ? null
                         : new TorneoPublicoDTO.EquipoEnPartido(d.getVisitante().equipoTorneoId(), d.getVisitante().nombre()),
                 d.getFechaHora(), d.getLugar(), d.getEstado(),
-                d.getMarcador() == null ? null : new TorneoPublicoDTO.Marcador(d.getMarcador().local(), d.getMarcador().visitante()));
+                d.getMarcador() == null ? null : new TorneoPublicoDTO.Marcador(d.getMarcador().local(),
+                        d.getMarcador().visitante(), d.getMarcador().penalesLocal(), d.getMarcador().penalesVisitante()));
     }
 
     private List<TorneoPublicoDTO.PremioPublico> premios(UUID torneoId) {

@@ -16,4 +16,7 @@ public interface PartidoJugadorRepository extends JpaRepository<PartidoJugador, 
 
     /** Spec 0030: ese equipo ya tiene a alguien alineado en el partido. */
     boolean existsByPartidoIdAndEquipoTorneoIdAndJugoTrue(UUID partidoId, UUID equipoTorneoId);
+
+    /** Spec 0031: si al partido ya se le pasó lista. */
+    boolean existsByPartidoId(UUID partidoId);
 }

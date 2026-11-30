@@ -158,9 +158,10 @@ class ArbitrosPorPartidoTest extends AuthTestSupport {
         var arbitro = cuentaConRoles(Rol.JUGADOR);
         hacerArbitro(arbitro, m.torneo().getId(), false);
         asignarArbitro(arbitro, m.partido());
-        // El visitante tiene una suspensión por roja vigente.
+        // El visitante tiene una suspensión por roja vigente, de un partido anterior (spec 0031:
+        // las multas del propio partido no cuentan dentro de él).
         multaRepository.save(Multa.builder()
-                .personaId(m.jugadorVisitante()).partidoId(m.partido().getId())
+                .personaId(m.jugadorVisitante()).partidoId(UUID.randomUUID())
                 .equipoTorneoId(m.visitante().getId()).torneoId(m.torneo().getId())
                 .tipoSancion(TipoSancion.ROJA).monto(BigDecimal.ZERO).estado(EstadoMulta.PAGADA)
                 .partidosSuspension(1).partidosSuspensionRestantes(1).habilitadoManual(false)
@@ -186,8 +187,10 @@ class ArbitrosPorPartidoTest extends AuthTestSupport {
                         .value(contains("SUSPENSION_ACTIVA")))
                 .andExpect(jsonPath("$.eventos[*].tipoEvento").value(contains("GOL", "AMARILLA")));
 
-        // El backend tampoco deja alinear al suspendido.
-        alinear(arbitro, m, m.jugadorVisitante(), m.visitante()).andExpect(status().isBadRequest());
+        // El backend tampoco deja alinear al suspendido (spec 0031: 409 con código, antes 400 genérico).
+        alinear(arbitro, m, m.jugadorVisitante(), m.visitante())
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("JUGADOR_NO_APTO"));
     }
 
     // ── CA-5: asignar ───────────────────────────────────────────────────

@@ -149,8 +149,9 @@ class PlanillaAlineadosTest extends AuthTestSupport {
     @Test
     void ca4_alinearATodos_dejaFueraAQuienDebeUnaMulta() throws Exception {
         var m = mundo();
+        // Una multa de un partido anterior (spec 0031: las del propio partido no cuentan dentro de él).
         multaRepository.save(Multa.builder()
-                .personaId(m.jugadorLocal()).partidoId(m.partido().getId())
+                .personaId(m.jugadorLocal()).partidoId(UUID.randomUUID())
                 .equipoTorneoId(m.local().getId()).torneoId(m.torneo().getId())
                 .tipoSancion(TipoSancion.AMARILLA).monto(new BigDecimal("5000")).estado(EstadoMulta.PENDIENTE)
                 .partidosSuspension(0).partidosSuspensionRestantes(0).habilitadoManual(false)

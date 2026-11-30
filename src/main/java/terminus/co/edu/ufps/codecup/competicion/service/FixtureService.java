@@ -283,6 +283,32 @@ public class FixtureService {
         }
     }
 
+    /**
+     * Spec 0031: al reabrir un partido de eliminatoria se vacía el cupo que llenó su ganador en el
+     * partido siguiente, para que al volver a cerrarlo lo ocupe el ganador correcto. Solo se vacía
+     * si lo ocupa uno de los dos equipos de este partido.
+     */
+    @Transactional
+    public void liberarCupo(Partido partido) {
+        Partido siguiente = partido.getSiguientePartido();
+        if (siguiente == null) return;
+        if (partido.getSiguienteSlot() == SlotPartido.LOCAL && jugo(partido, siguiente.getEquipoLocalTorneo())) {
+            siguiente.setEquipoLocalTorneo(null);
+            partidoRepo.save(siguiente);
+        } else if (partido.getSiguienteSlot() == SlotPartido.VISITANTE
+                && jugo(partido, siguiente.getEquipoVisitanteTorneo())) {
+            siguiente.setEquipoVisitanteTorneo(null);
+            partidoRepo.save(siguiente);
+        }
+    }
+
+    private static boolean jugo(Partido partido, EquipoTorneo et) {
+        if (et == null) return false;
+        return (partido.getEquipoLocalTorneo() != null && et.getId().equals(partido.getEquipoLocalTorneo().getId()))
+                || (partido.getEquipoVisitanteTorneo() != null
+                        && et.getId().equals(partido.getEquipoVisitanteTorneo().getId()));
+    }
+
     // ── Helpers ───────────────────────────────────────────────────
 
     private LocalDateTime baseProgramacion(Torneo t) {

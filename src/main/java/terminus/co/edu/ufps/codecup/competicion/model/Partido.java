@@ -75,4 +75,14 @@ public class Partido {
     @Builder.Default
     @Column(name = "reabierto", nullable = false)
     private Boolean reabierto = false;
+
+    /**
+     * Spec 0031: la tanda de penales de una eliminatoria que terminó empatada. Null si el partido
+     * no fue a penales.
+     */
+    @Column(name = "penales_local")
+    private Integer penalesLocal;
+
+    @Column(name = "penales_visitante")
+    private Integer penalesVisitante;
 }
